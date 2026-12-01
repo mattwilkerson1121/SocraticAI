@@ -6,6 +6,7 @@ import * as mammoth from 'mammoth';
 import { supabaseAdmin } from '../config/supabase';
 import { logger, logError } from '../logger';
 import { DocumentRecord, SupportedFileType, ApiError } from '../types/index';
+import { extractXlsxText } from './xlsx-text';
 
 /**
  * Document service for handling file uploads and parsing
@@ -303,41 +304,13 @@ export class DocumentService {
   }
 
   /**
-   * Parse XLSX by extracting shared strings / cell text from the Office zip
+   * Parse XLSX by walking worksheet cells.
+   * Shared strings are labels; numeric and date cells live in the sheet XML.
    */
-  private async parseXLSX(buffer: Buffer): Promise<string> {
+  private async parseXLSX(data: Buffer | Blob): Promise<string> {
     try {
-      const JSZip = (await import('jszip')).default;
-      const zip = await JSZip.loadAsync(buffer);
-      const shared = await zip.file('xl/sharedStrings.xml')?.async('string');
-      const texts: string[] = [];
-
-      if (shared) {
-        const matches = shared.matchAll(/<t[^>]*>([^<]*)<\/t>/g);
-        for (const match of matches) {
-          if (match[1]?.trim()) texts.push(match[1].trim());
-        }
-      }
-
-      // Fallback: pull readable text from worksheet XML
-      if (texts.length === 0) {
-        const sheets = Object.keys(zip.files).filter((n) => n.startsWith('xl/worksheets/'));
-        for (const sheet of sheets) {
-          const xml = await zip.file(sheet)?.async('string');
-          if (!xml) continue;
-          const matches = xml.matchAll(/<v>([^<]+)<\/v>/g);
-          for (const match of matches) {
-            if (match[1]?.trim()) texts.push(match[1].trim());
-          }
-        }
-      }
-
-      const content = texts.join(' ').trim();
-      if (!content) {
-        throw new Error('No extractable text');
-      }
-      return content;
-    } catch (error) {
+      return await extractXlsxText(data);
+    } catch {
       throw new ApiError(500, 'Failed to parse XLSX', 'XLSX_PARSE_ERROR');
     }
   }
