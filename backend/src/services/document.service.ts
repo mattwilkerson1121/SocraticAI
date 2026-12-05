@@ -1,11 +1,17 @@
+import { createRequire } from 'module';
 import { v4 as uuidv4 } from 'uuid';
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import pdfParse from 'pdf-parse';
 import * as mammoth from 'mammoth';
 import { supabaseAdmin } from '../config/supabase';
 import { logger, logError } from '../logger';
 import { DocumentRecord, SupportedFileType, ApiError } from '../types/index';
+
+const require = createRequire(import.meta.url);
+// pdf-parse's package entry runs a debug read of ./test/data/05-versions-space.pdf
+// when module.parent is unset. This package is "type": "module", so a static
+// import crashes the process during startup (tsx and node both hit it).
+const pdfParse = require('pdf-parse') as (data: Buffer) => Promise<{ text: string }>;
 
 /**
  * Document service for handling file uploads and parsing
