@@ -29,6 +29,7 @@ interface ProjectsStore {
   deleteProject: (id: string) => Promise<void>;
   setCurrentProject: (project: Project | null) => void;
   clearError: () => void;
+  reset: () => void;
 }
 
 export const useProjectsStore = create<ProjectsStore>((set, get) => ({
@@ -157,5 +158,15 @@ export const useProjectsStore = create<ProjectsStore>((set, get) => ({
 
   clearError: () => {
     set({ error: null });
+  },
+
+  reset: () => {
+    persistProjectId(null);
+    set({
+      projects: [],
+      currentProject: null,
+      isLoading: false,
+      error: null,
+    });
   },
 }));

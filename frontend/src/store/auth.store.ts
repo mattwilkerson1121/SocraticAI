@@ -1,6 +1,15 @@
 import { create } from 'zustand';
 import { User, AuthState } from '../types/index';
 import { getApiClient, getApiErrorMessage } from '../services/api.client';
+import { useChatStore } from './chat.store';
+import { useDocumentsStore } from './documents.store';
+import { useProjectsStore } from './projects.store';
+
+function clearWorkspaceState(): void {
+  useChatStore.getState().reset();
+  useDocumentsStore.getState().reset();
+  useProjectsStore.getState().reset();
+}
 
 /**
  * Auth Store - manages user authentication state
@@ -14,7 +23,7 @@ interface AuthStore extends AuthState {
   clearError: () => void;
 }
 
-export const useAuthStore = create<AuthStore>((set, get) => ({
+export const useAuthStore = create<AuthStore>((set) => ({
   user: null,
   isAuthenticated: false,
   isLoading: false,
@@ -86,6 +95,8 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     } catch (error) {
       console.error('Logout error:', error);
     } finally {
+      // Drop in-memory chats before the next account can render this tab.
+      clearWorkspaceState();
       set({
         user: null,
         isAuthenticated: false,
