@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import { Session, Message, SocraticModality } from '../types/index';
 import { getApiClient, getApiErrorMessage } from '../services/api.client';
+import { latestPageOffset } from '../utils/message-window';
+
+const MESSAGE_PAGE_SIZE = 100;
 
 function titleFromContent(content: string): string {
   const trimmed = content.trim().replace(/\s+/g, ' ');
@@ -155,7 +158,14 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     set({ isLoadingMessages: true, error: null });
     try {
       const apiClient = getApiClient();
-      const response = await apiClient.listSessionMessages(sessionId, 100, 0);
+      const firstPage = await apiClient.listSessionMessages(sessionId, MESSAGE_PAGE_SIZE, 0);
+      // The list is oldest-first. Offset 0 is only the live transcript while it
+      // still fits on one page; after that, load the newest page.
+      const offset = latestPageOffset(firstPage.total, MESSAGE_PAGE_SIZE);
+      const response =
+        offset === 0
+          ? firstPage
+          : await apiClient.listSessionMessages(sessionId, MESSAGE_PAGE_SIZE, offset);
       set({ messages: response.data, isLoadingMessages: false });
     } catch (error) {
       set({
