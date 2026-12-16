@@ -85,6 +85,12 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
  * Supports streaming
  */
 router.post('/', async (req: Request, res: Response) => {
+  // Set only after the user row is committed. Cleared from consideration once the
+  // assistant row is saved, so a later bookkeeping failure cannot delete a finished turn.
+  let persistedUserMessageId: string | null = null;
+  let assistantMessageSaved = false;
+  let rollbackSessionId: string | null = null;
+
   try {
     const user = (req as AuthenticatedRequest).user;
     const {
@@ -93,6 +99,8 @@ router.post('/', async (req: Request, res: Response) => {
       modality_type: modalityType,
       document_id: documentId,
     }: CreateMessageRequest = req.body;
+
+    rollbackSessionId = sessionId || null;
 
     if (!sessionId) {
       throw new ApiError(400, 'Session ID is required', 'MISSING_SESSION_ID');
@@ -138,6 +146,8 @@ router.post('/', async (req: Request, res: Response) => {
     if (messageError || !userMessage) {
       throw new ApiError(500, 'Failed to create message', 'MESSAGE_ERROR');
     }
+
+    persistedUserMessageId = userMessage.id;
 
     // Bump session activity immediately so it stays in sidebar history
     await supabaseAdmin
@@ -217,8 +227,15 @@ router.post('/', async (req: Request, res: Response) => {
 
     if (aiError) {
       logger.warn({ error: aiError }, 'Failed to save AI response');
-      // Continue anyway - user message was saved
     }
+
+    if (!aiMessage) {
+      // The reply never landed. Drop the user row so the failed request
+      // does not leave a turn the client has already discarded.
+      throw new ApiError(500, 'Failed to save AI response', 'AI_MESSAGE_ERROR');
+    }
+
+    assistantMessageSaved = true;
 
     // Keep session in recent history (ChatGPT/Claude-style sidebar ordering)
     await supabaseAdmin
@@ -246,11 +263,30 @@ router.post('/', async (req: Request, res: Response) => {
 
     res.status(201).json({
       message: userMessage,
-      ai_response: aiMessage || null,
+      ai_response: aiMessage,
       usage: socraticResponse.usageMetrics,
       modality,
     });
   } catch (error) {
+    // The client removes the optimistic bubble on any non-2xx response and
+    // restores the draft. Leaving the user row in place makes the next send
+    // a duplicate and shows a turn the user was told did not send.
+    if (persistedUserMessageId && !assistantMessageSaved && rollbackSessionId) {
+      const { error: rollbackError } = await supabaseAdmin
+        .from('messages')
+        .delete()
+        .eq('id', persistedUserMessageId)
+        .eq('session_id', rollbackSessionId)
+        .eq('role', 'user');
+
+      if (rollbackError) {
+        logger.warn(
+          { error: rollbackError, messageId: persistedUserMessageId },
+          'Failed to remove user message after a failed send'
+        );
+      }
+    }
+
     if (error instanceof ApiError) {
       return void res.status(error.statusCode).json({
         error: {

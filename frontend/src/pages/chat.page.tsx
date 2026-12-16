@@ -160,6 +160,8 @@ export function ChatPage() {
     try {
       await sendMessage(content, documentId);
     } catch (error) {
+      setMessageInput(trimmed);
+      if (documentId) setSelectedDocumentId(documentId);
       setActionError(getApiErrorMessage(error, 'Failed to send message'));
     }
   };
